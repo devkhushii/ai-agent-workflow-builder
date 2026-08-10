@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { validateHasuraActionSecret, handleActionError } from '@/src/lib/hasura/action-handler';
 import { HasuraActionPayload } from '@/src/types/hasura-actions';
 import { createWorkflowRun } from '@/src/lib/workflows/run-service';
+import { executeWorkflowRun } from '@/src/lib/workflows/execution-service';
 
 interface ExecuteWorkflowInput {
   workflow_id: string;
@@ -28,7 +29,12 @@ export async function POST(request: NextRequest) {
     // 4. Create workflow run
     const workflow_run_id = await createWorkflowRun(workflow_id, trigger_type, started_by);
 
-    // 5. Return Success (expected by Hasura Action)
+    // 5. Trigger execution orchestrator asynchronously
+    executeWorkflowRun(workflow_run_id).catch((err) => {
+      console.error('Background execution failed:', err);
+    });
+
+    // 6. Return Success (expected by Hasura Action)
     return NextResponse.json({
       success: true,
       workflow_run_id,
