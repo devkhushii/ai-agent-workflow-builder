@@ -15,7 +15,7 @@ CREATE TABLE organizations (
     quota_limit BIGINT NOT NULL,
     quota_period_start TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT quota_used_check CHECK (quota_used >= 0),
-    CONSTRAINT quota_limit_check CHECK (quota_limit >= 0)
+    CONSTRAINT quota_limit_check CHECK (quota_limit > 0)
 );
 
 CREATE TABLE org_members (
