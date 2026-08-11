@@ -19,7 +19,7 @@ const UPDATE_STEP_RUN_APPROVAL = `
     $id: uuid!,
     $status: step_run_status!,
     $approvedAt: timestamptz!,
-    $approvedBy: String!,
+    $approvedBy: uuid!,
     $finishedAt: timestamptz!,
     $output: jsonb,
     $error: String
