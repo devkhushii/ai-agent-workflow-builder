@@ -19,8 +19,18 @@ const GET_EXISTING_STEP_RUNS = `
 `;
 
 const UPDATE_WORKFLOW_RUN_STATUS = `
-  mutation UpdateWorkflowRunStatus($id: uuid!, $status: run_status!) {
-    update_workflow_runs_by_pk(pk_columns: {id: $id}, _set: {status: $status}) {
+  mutation UpdateWorkflowRunStatus(
+    $id: uuid!
+    $status: run_status!
+    $pausedAt: timestamptz
+  ) {
+    update_workflow_runs_by_pk(
+      pk_columns: {id: $id}
+      _set: {
+        status: $status
+        paused_at: $pausedAt
+      }
+    ) {
       id
     }
   }
@@ -179,6 +189,7 @@ export async function executeWorkflowRun(workflowRunId: string): Promise<void> {
           {
             id: workflowRunId,
             status: 'paused',
+            pausedAt: new Date().toISOString(),
           },
           headers
         );
@@ -260,7 +271,7 @@ export async function executeWorkflowRun(workflowRunId: string): Promise<void> {
 
   } catch (error: unknown) {
     console.error(`Workflow run ${workflowRunId} failed:`, error);
-    
+
     // Update workflow_run to failed
     await hasuraRequest(
       UPDATE_WORKFLOW_RUN,
