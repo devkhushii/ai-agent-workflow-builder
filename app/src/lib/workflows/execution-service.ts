@@ -10,7 +10,7 @@ const GET_RUN_DETAILS = `
 
 const GET_EXISTING_STEP_RUNS = `
   query GetExistingStepRuns($runId: uuid!) {
-    step_runs(where: {run_id: {_eq: $runId}}) {
+    step_runs(where: {run_id: {_eq: $runId}}, order_by: {started_at: asc}) {
       id
       step_id
       status
@@ -158,6 +158,11 @@ export async function executeWorkflowRun(workflowRunId: string): Promise<void> {
         if (existingRun.status === 'awaiting_approval') {
           return;
         }
+
+        // If already running, prevent duplicate execution
+        if (existingRun.status === 'running') {
+          return;
+        }
       }
 
       // Validate step type
@@ -198,63 +203,82 @@ export async function executeWorkflowRun(workflowRunId: string): Promise<void> {
         return;
       }
 
-      // Handle notify step type (existing Phase 2A behavior, unchanged)
-      // Create step_run row with status 'running'
-      const insertStepRun = await hasuraRequest<InsertStepRunResponse>(
-        INSERT_STEP_RUN,
-        {
-          object: {
-            run_id: workflowRunId,
-            step_id: step.id,
-            status: 'running',
-            attempt_count: 1,
-            input: step.config || {},
-            started_at: new Date().toISOString(),
-          },
-        },
-        headers
-      );
+      // Retrieve maxAttempts from config (default 1)
+// Retrieve maxAttempts from config (default 1)
+const maxAttempts = Number(step.config?.max_attempts) || 1;
+let attemptCount = 0;
 
-      const stepRunId = insertStepRun.insert_step_runs_one?.id;
-      if (!stepRunId) {
-        throw new Error('Failed to insert step run');
-      }
-
-      try {
-        // Execute deterministic notify behavior
-        const output = {
-          message: 'Notification sent deterministically',
-          original_config: step.config,
-          timestamp: new Date().toISOString(),
-        };
-
-        // Update step_run to completed
-        await hasuraRequest(
-          UPDATE_STEP_RUN,
+      while (attemptCount < maxAttempts) {
+        // Insert step_run row with status 'running' and current attempt count
+        const insertStepRun = await hasuraRequest<InsertStepRunResponse>(
+          INSERT_STEP_RUN,
           {
-            id: stepRunId,
-            status: 'completed',
-            output,
-            error: null,
-            finishedAt: new Date().toISOString(),
+            object: {
+              run_id: workflowRunId,
+              step_id: step.id,
+              status: 'running',
+              attempt_count: attemptCount + 1,
+              input: step.config || {},
+              started_at: new Date().toISOString(),
+            },
           },
-          headers
+          headers,
         );
-      } catch (err: unknown) {
-        const errorMessage = err instanceof Error ? err.message : 'Unknown error during step execution';
-        // Handle step failure
-        await hasuraRequest(
-          UPDATE_STEP_RUN,
-          {
-            id: stepRunId,
-            status: 'failed',
-            output: null,
-            error: errorMessage,
-            finishedAt: new Date().toISOString(),
-          },
-          headers
-        );
-        throw err; // Re-throw to fail the entire workflow run
+
+        const stepRunId = insertStepRun.insert_step_runs_one?.id;
+        if (!stepRunId) {
+          throw new Error('Failed to insert step run');
+        }
+
+        try {
+          // Simulated error support
+          if (step.config?.simulate_error === true) {
+            throw new Error('Simulated error for testing');
+          }
+          // Execute deterministic notify behavior
+          const output = {
+            message: 'Notification sent deterministically',
+            original_config: step.config,
+            timestamp: new Date().toISOString(),
+          };
+
+          // Update step_run to completed
+          await hasuraRequest(
+            UPDATE_STEP_RUN,
+            {
+              id: stepRunId,
+              status: 'completed',
+              output,
+              error: null,
+              finishedAt: new Date().toISOString(),
+            },
+            headers,
+          );
+
+          // Success – exit retry loop
+          break;
+        } catch (err: unknown) {
+          const errorMessage = err instanceof Error ? err.message : 'Unknown error during step execution';
+          // Handle step failure
+          await hasuraRequest(
+            UPDATE_STEP_RUN,
+            {
+              id: stepRunId,
+              status: 'failed',
+              output: null,
+              error: errorMessage,
+              finishedAt: new Date().toISOString(),
+            },
+            headers,
+          );
+
+          attemptCount += 1;
+          if (attemptCount >= maxAttempts) {
+            // Retries exhausted – re‑throw to fail the entire workflow run
+            throw err;
+          }
+          // Otherwise, loop continues to retry
+        }
       }
     }
 

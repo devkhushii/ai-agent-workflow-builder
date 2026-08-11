@@ -4,7 +4,7 @@ export interface HasuraSessionVariables {
   [key: string]: string | undefined;
 }
 
-export interface HasuraActionPayload<TInput = Record<string, any>> {
+export interface HasuraActionPayload<TInput = Record<string, unknown>> {
   action: {
     name: string;
   };
